@@ -1,74 +1,45 @@
-import { Telegraf } from "telegraf";
-import fs from "fs";
+import TelegramBot from 'node-telegram-bot-api';
+import fs from 'fs-extra';
 
-const bot = new Telegraf(process.env.BOT_TOKEN);
-const adminId = process.env.ADMIN_ID; // telegram user id
+const token = process.env.BOT_TOKEN;
+const bot = new TelegramBot(token, { polling: true });
 
-const walletFile = "./data/wallets.json";
-let wallets = [];
+// Wallet kayıt dosyası
+const DATA_FILE = "./wallets.json";
 
-if (fs.existsSync(walletFile)) {
-    wallets = JSON.parse(fs.readFileSync(walletFile));
-} else {
-    fs.writeFileSync(walletFile, JSON.stringify([]));
+// Eğer yoksa oluştur
+if (!fs.existsSync(DATA_FILE)) {
+  fs.writeJsonSync(DATA_FILE, []);
 }
 
-const walletRegex = /0x[a-fA-F0-9]{40}/;
+bot.on("message", async (msg) => {
+  const chatId = msg.chat.id;
+  const text = msg.text?.trim();
 
-// Mesajları dinle
-bot.on("text", (ctx) => {
-    const text = ctx.message.text;
-    const user = ctx.message.from;
+  if (!text) return;
 
-    const match = text.match(walletRegex);
-
-    if (match) {
-        const address = match[0].toLowerCase();
-
-        const exists = wallets.find((e) => e.address === address);
-
-        if (exists) {
-            return ctx.reply("You already submitted your wallet ✔️");
-        }
-
-        const newEntry = {
-            userId: user.id,
-            username: user.username || "",
-            address,
-            time: new Date().toISOString(),
-        };
-
-        wallets.push(newEntry);
-        fs.writeFileSync(walletFile, JSON.stringify(wallets, null, 2));
-
-        ctx.reply(`Wallet saved! 🪂\nAddress: ${address}`);
-    }
-});
-
-// ADMIN stats
-bot.command("stats", (ctx) => {
-    if (ctx.from.id != adminId) return;
-
-    ctx.reply(
-        `📊 Airdrop Stats:\n\nTotal entries: ${wallets.length}`
+  // Start komutu
+  if (text === "/start") {
+    return bot.sendMessage(
+      chatId,
+      "🚀 Welcome to SkyHawk Airdrop Bot!\n\nSend your **BNB Chain wallet** to join the airdrop."
     );
+  }
+
+  // Wallet formatı kontrolü
+  if (text.startsWith("0x") && text.length === 42) {
+
+    let wallets = await fs.readJson(DATA_FILE);
+
+    if (wallets.includes(text)) {
+      return bot.sendMessage(chatId, "⚠️ This wallet is already registered!");
+    }
+
+    wallets.push(text);
+    await fs.writeJson(DATA_FILE, wallets);
+
+    return bot.sendMessage(chatId, "✅ Your wallet has been registered!");
+  }
+
+  bot.sendMessage(chatId, "⚠️ Please send a valid BNB Chain wallet (0x...).");
 });
-
-// ADMIN export (CSV)
-bot.command("export", (ctx) => {
-    if (ctx.from.id != adminId) return;
-
-    const csvData = wallets
-        .map((w) => `${w.userId},${w.username},${w.address},${w.time}`)
-        .join("\n");
-
-    fs.writeFileSync("./data/export.csv", csvData);
-
-    ctx.replyWithDocument({
-        source: "./data/export.csv",
-        filename: "skyl_airdrop_entries.csv",
-    });
-});
-
-bot.launch();
-console.log("Bot is running...");
